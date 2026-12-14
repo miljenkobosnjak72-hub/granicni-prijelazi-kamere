@@ -1,0 +1,855 @@
+<!DOCTYPE html>
+<html lang="hr">
+<head>
+    <meta charset="UTF-8">
+    <title>Nadzor Graničnih Prijelaza</title>
+    <style>
+        body { 
+            margin: 0; 
+            background: #111; 
+            display: grid; 
+            grid-template-columns: repeat(4, 1fr); 
+            gap: 15px; 
+            padding: 15px; 
+            font-family: Arial, sans-serif;
+            box-sizing: border-box;
+        }
+        .cam-container { 
+            background: #222; 
+            border: 2px solid #333; 
+            border-radius: 6px;
+            overflow: hidden;
+            box-shadow: 0 4px 8px rgba(0,0,0,0.5);
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+        img { 
+            width: 100%; 
+            height: auto; 
+            display: block; 
+            cursor: zoom-in; /* Pokazuje povećalo kad prijeđete mišem preko slike */
+            transition: opacity 0.2s;
+        }
+        img:hover {
+            opacity: 0.9;
+        }
+        .cam-title {
+            background: #1a1a1a;
+            color: #fff;
+            padding: 8px;
+            text-align: center;
+            font-size: 14px;
+            font-weight: bold;
+            border-top: 1px solid #333;
+            letter-spacing: 0.5px;
+        }
+        
+        /* Stilovi za prikaz preko cijelog ekrana (Fullscreen/Lightbox) */
+        .fullscreen-overlay {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.9);
+            z-index: 9999;
+            justify-content: center;
+            align-items: center;
+            cursor: zoom-out;
+        }
+        .fullscreen-overlay img {
+            max-width: 95%;
+            max-height: 90vh;
+            width: auto;
+            height: auto;
+            border: 3px solid #444;
+            border-radius: 4px;
+            box-shadow: 0 0 20px rgba(0,0,0,0.8);
+        }
+
+        /* Stil za cijeli donji dio s gumbima */
+        .button-container {
+            grid-column: span 4; 
+            text-align: center;
+            padding: 20px 0;
+            display: flex;
+            justify-content: center;
+            gap: 20px; 
+            flex-wrap: wrap;
+            align-items: center;
+        }
+        .nav-button {
+            display: inline-block;
+            color: white;
+            padding: 12px 30px;
+            font-size: 16px;
+            font-weight: bold;
+            text-decoration: none;
+            border-radius: 5px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.3);
+            transition: background 0.2s, transform 0.1s;
+        }
+        .hak-btn { background-color: #0056b3; }
+        .hak-btn:hover { background-color: #004085; }
+        .bihamk-btn { background-color: #d97706; }
+        .bihamk-btn:hover { background-color: #b45309; }
+        .nav-button:active { transform: scale(0.98); }
+        .refresh-btn { background-color: #16803c; border: 0; cursor: pointer; font-family: inherit; }
+        .refresh-btn:hover { background-color: #11652f; }
+        .refresh-btn:disabled { opacity: 0.65; cursor: wait; }
+        .refresh-status { flex-basis:100%; margin-top:-7px; color:#b9c9d7; font-size:12px; line-height:1.4; }
+        .refresh-status.is-warning { color:#ffd58b; }
+    
+        /* Povećana kamera: ne mijenja raspored početne stranice. */
+        .fullscreen-overlay { pointer-events: none; }
+        .fullscreen-overlay.pinned { pointer-events: auto; }
+        .preview-card {
+            width: min(1580px, 96vw);
+            max-height: 96vh;
+            overflow: auto;
+            padding: 12px;
+            box-sizing: border-box;
+            background: #222;
+            border: 2px solid #444;
+            border-radius: 8px;
+            color: #fff;
+            box-shadow: 0 0 30px #000;
+            cursor: default;
+        }
+        .preview-card h2 { font-size: 16px; text-align: center; margin: 0 0 8px; }
+        .preview-card #overlay-img {
+            width: 100%; height: auto; max-width: 100%; max-height: 47vh;
+            object-fit: contain; border: 0; border-radius: 4px; box-shadow: none;
+            background: #111; cursor: default;
+        }
+
+
+
+
+
+
+
+        .preview-footer { display:flex; flex-wrap:wrap; gap:5px 16px; justify-content:space-between; margin-top:8px; font-size:12px; color:#bbb; }
+        .preview-footer a { color:#9ad5ff; }
+        #preview-close { display:none; float:right; color:#fff; background:#444; border:0; border-radius:4px; padding:4px 8px; cursor:pointer; }
+        .pinned #preview-close { display:block; }
+        @media(max-width:600px) {
+
+            .preview-card #overlay-img { max-height:38vh; }
+        }
+
+
+
+
+
+
+
+
+
+        /* Kratka lokalna prognoza unutar povećanog prikaza. */
+        .weather-panel { margin:10px 0; border:1px solid #42637a; border-radius:6px; padding:10px; background:#18232b; font-size:13px; }
+        .weather-panel h3 { font-size:15px; margin:0 0 6px; color:#a9d8ff; }
+        .weather-main { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 13px; }
+        .weather-temp { font-size:22px; color:#fff; font-weight:bold; }
+        .weather-condition { font-weight:bold; color:#e0effb; font-size:15px; }
+        .weather-details { color:#cbdbe7; margin:4px 0 8px; line-height:1.45; }
+        .weather-hours { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; margin:6px 0; }
+        .weather-hour { border:1px solid #385263; border-radius:5px; padding:7px; background:#132028; overflow-wrap:anywhere; line-height:1.4; }
+        .weather-hour strong { display:block; font-size:14px; color:#bce3ff; }
+        .weather-hour span { display:block; }
+        .weather-panel a { color:#9ad5ff; }
+        .weather-note { font-size:12px; color:#c3d0d9; margin-top:6px; line-height:1.4; }
+        .weather-warning { color:#ffd58b; }
+        @media(max-width:480px) { .weather-hours { grid-template-columns:1fr; } }
+
+        /* Dva stupca: kamera lijevo, vremenska prognoza desno. */
+        .preview-layout {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) minmax(275px, 31%);
+            gap: 14px;
+            align-items: start;
+        }
+        .preview-main, .preview-sidebar { min-width: 0; overflow-wrap: anywhere; }
+        .preview-sidebar .weather-panel { margin-top: 0; }
+        .preview-sidebar .weather-hours { grid-template-columns: 1fr; }
+        .preview-sidebar .weather-hour { padding: 6px 8px; }
+
+        @media(max-width:820px) {
+            .preview-layout { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+            .preview-card { width: 96vw; }
+            .preview-sidebar .weather-hours { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+        }
+        @media(max-width:480px) {
+            .preview-sidebar .weather-hours { grid-template-columns: 1fr; }
+        }
+
+
+        .info-panel { margin:10px 0; border:1px solid #445563; border-radius:6px; background:#181c20; padding:10px; font-size:13px; }
+        .info-panel h3 { font-size:15px; margin:0 0 8px; color:#a9d8ff; }
+        .info-panel a,.source-note a { color:#9ad5ff; }
+        .fact-grid { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.2fr); gap:5px 10px; line-height:1.4; }
+        .fact-label { color:#c0cbd3; }
+        .fact-grid strong { color:#e7f4fc; }
+        .source-note { color:#bfcbd5; font-size:12px; line-height:1.45; margin-top:8px; overflow-wrap:anywhere; }
+        .source-frame { display:block; width:100%; border:1px solid #51616c; border-radius:4px; background:#fff; box-sizing:border-box; }
+        .hydro-frame { height:390px; }
+        .map-frame { height:330px; }
+        .hour-details { margin-top:10px; }
+        .hour-details summary { color:#bce3ff; cursor:pointer; font-weight:bold; padding:6px 0; }
+        .table-scroll { max-height:490px; overflow:auto; }
+        .wx-table { width:100%; border-collapse:collapse; font-size:12px; text-align:left; }
+        .wx-table th,.wx-table td { border-bottom:1px solid #43515c; padding:6px; white-space:nowrap; }
+        .wx-table th { background:#253847; position:sticky; top:0; color:#bce3ff; }
+        .risk-panel { background:#30251b; border-color:#86602f; }
+        .risk-panel h3 { color:#ffda9d; }
+        .risk-panel ul { margin:4px 0; padding-left:18px; color:#ffe3af; line-height:1.5; }
+        @media(max-width:480px) { .fact-grid { grid-template-columns:minmax(0,1fr) minmax(0,1fr); } }
+
+        [hidden] { display:none !important; }
+        .wait-panel { margin:10px 0; background:#14212b; border-color:#426c89; }
+        .wait-panel h3 { margin-bottom:5px; }
+        .wait-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+        .wait-block { padding:10px; border:1px solid #3b5e74; border-radius:5px; background:#111a22; min-width:0; }
+        .wait-block h4 { color:#a9d8ff; margin:0 0 6px; font-size:13px; }
+        .wait-value { font-size:23px; line-height:1.2; color:#f6edcd; font-weight:bold; overflow-wrap:anywhere; }
+        .wait-scope { color:#d6e3ed; font-size:12px; line-height:1.45; margin:5px 0; }
+        .wait-block.is-stale { background:#29241c; border-color:#86602f; }
+        .wait-stale { color:#ffd58b; font-weight:bold; }
+        .wait-panel .source-note { margin-top:5px; }
+        .wait-specific { padding:8px 10px; background:#18232b; border:1px solid #3c5363; border-radius:5px; margin-top:7px; }
+        .wait-specific strong { color:#bce3ff; }
+        .wait-specific p,.wait-notice p { margin:6px 0; line-height:1.5; white-space:pre-wrap; }
+        .wait-notice { border-bottom:1px solid #3b4b56; padding:5px 0; }
+        .wait-notice:last-child { border-bottom:0; }
+        .wait-links { display:flex; flex-wrap:wrap; gap:8px; margin:8px 0 0; font-size:12px; }
+        .wait-links a { color:#9ad5ff; }
+        #preview-refresh { float:right; margin-right:6px; color:#fff; background:#176738; border:0; border-radius:4px; padding:4px 8px; cursor:pointer; }
+        @media(max-width:680px){.wait-grid { grid-template-columns:1fr; }.wait-value{font-size:20px;}}
+    </style>
+    <script>
+        const crossings = {
+            cam1: 'kostajnica', cam2: 'kostajnica',
+            cam3: 'jasenovac', cam4: 'jasenovac',
+            cam5: 'dubica', cam6: 'dubica',
+            cam7: 'dvor', cam8: 'dvor'
+        };
+        let activeCam = null, pinned = false;
+        const el = id => document.getElementById(id);
+        const humanDate = value => new Date(value).toLocaleString('hr-HR', {timeZone:'Europe/Zagreb'});
+        const set = (id,value) => { el(id).textContent=value; };
+
+
+        const WX_URL='https://api.open-meteo.com/v1/forecast?latitude=45.2203,45.2654,45.1864,45.05&longitude=16.5472,16.9189,16.8092,16.3719&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,precipitation,wind_speed_10m,wind_gusts_10m,wind_direction_10m,pressure_msl,is_day,cloud_cover&hourly=temperature_2m,apparent_temperature,weather_code,precipitation_probability,visibility,precipitation,snowfall,wind_gusts_10m,wind_speed_10m,relative_humidity_2m,dew_point_2m,surface_temperature&daily=sunrise,sunset,daylight_duration,temperature_2m_max,temperature_2m_min,precipitation_sum,weather_code&forecast_days=3&timezone=GMT';
+        const wxPoints=[[45.2203,16.5472],[45.2654,16.9189],[45.1864,16.8092],[45.05,16.3719]];
+        let weather=null, loadingWeather=false, lastWeatherAttempt=0, weatherPromise=null;
+        const weatherPlaces = {
+            kostajnica:'Hrvatska Kostajnica – Kostajnica',
+            jasenovac:'Jasenovac – Donja Gradina',
+            dubica:'Hrvatska Dubica – Kozarska Dubica',
+            dvor:'Dvor – Novi Grad'
+        };
+        const GP = {
+            kostajnica:{lat:45.2203,lon:16.5472,river:'Una',kind:'Međunarodni cestovni – putnički promet',slug:'kostajnica',station:'Kostajnica (Una)',stationId:101,stationName:'KOSTAJNICA',stationCode:'3217'},
+            jasenovac:{lat:45.2654,lon:16.9189,river:'Sava, područje ušća Une',kind:'Međunarodni cestovni – putnici i roba',slug:'gradina',station:'Jasenovac (Sava)',stationId:65,stationName:'JASENOVAC',stationCode:'3219'},
+            dubica:{lat:45.1864,lon:16.8092,river:'Una',kind:'Međunarodni cestovni – putnički promet',slug:'kozarska-dubica',station:'Hrvatska Dubica (Una)',stationId:98,stationName:'HRVATSKA DUBICA',stationCode:'3026'},
+            dvor:{lat:45.05,lon:16.3719,river:'Una',kind:'Međunarodni cestovni – putnički promet',slug:'novi-grad',station:'Kostajnica (Una) – referentna postaja nizvodno od Dvora',stationId:101,stationName:'KOSTAJNICA',stationCode:'3217'}
+        };
+        const dayDate=t=>new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Zagreb',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date(t)).filter(p=>['year','month','day'].includes(p.type)).reduce((o,p)=>(o[p.type]=p.value,o),{});
+        const dateKey=t=>{const d=dayDate(t);return d.year+'-'+d.month+'-'+d.day;};
+        const localStamp=t=>new Intl.DateTimeFormat('hr-HR',{timeZone:'Europe/Zagreb',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}).format(new Date(t));
+        const compass=d=>['S','SI','I','JI','J','JZ','Z','SZ'][Math.round(((d%360+360)%360)/45)%8];
+        const visibleDistance=v=>v<1000?wxNumber(v)+' m':wxNumber(v/1000,1)+' km';
+        const addPair=(root,label,value)=>{
+            if(value==null||value==='')return;
+            const labelEl=document.createElement('span');labelEl.className='fact-label';labelEl.textContent=label;
+            const valueEl=document.createElement('strong');valueEl.textContent=value;
+            root.appendChild(labelEl);root.appendChild(valueEl);
+        };
+        // Civil twilight estimated by latitude + seasonal declination relative to API sunrise/sunset.
+        function twilightOffset(lat,date){
+            const [y,m,d]=date.split('-').map(Number), n=(Date.UTC(y,m-1,d)-Date.UTC(y,0,0))/86400000;
+            const rad=Math.PI/180, phi=lat*rad, decl=23.44*rad*Math.sin(2*Math.PI*(284+n)/365.2422);
+            const a=height=>Math.acos(Math.max(-1,Math.min(1,(Math.sin(height*rad)-Math.sin(phi)*Math.sin(decl))/(Math.cos(phi)*Math.cos(decl)))));
+            return (a(-6)-a(-0.833))*720/Math.PI*60000;
+        }
+        function renderExtraWeather(key,row,stale){
+            const day=el('daylight-grid'),summary=el('weather-summary'),risks=el('risk-list'),table=el('forecast-table-body');
+            [day,summary,risks,table].forEach(e=>e.replaceChildren());
+            const daybox=el('daylight-section'), riskbox=el('risk-section'), forecast=el('forecast-section');
+            daybox.hidden=true;riskbox.hidden=true;forecast.hidden=true;
+            if(!row)return;
+            const now=Date.now(), date=dateKey(now), d=row.daily, h=row.hourly;
+            const j=d?.time?.indexOf(date)??-1;
+            if(j>=0){
+                const rise=wxTime(d.sunrise?.[j]), sunSet=wxTime(d.sunset?.[j]);
+                if(Number.isFinite(rise)&&Number.isFinite(sunSet)){
+                    const off=twilightOffset(GP[key].lat,date);
+                    addPair(day,'Svitanje (približno)',wxHour(rise-off));
+                    addPair(day,'Izlazak sunca',wxHour(rise));
+                    addPair(day,'Zalazak sunca',wxHour(sunSet));
+                    addPair(day,'Kraj sumraka (približno)',wxHour(sunSet+off));
+                }
+                const length=d.daylight_duration?.[j];
+                if(Number.isFinite(length)){
+                    const minutes=Math.round(length/60);
+                    addPair(day,'Duljina dana',Math.floor(minutes/60)+' h '+minutes%60+' min');
+                }
+                if(Number.isFinite(d.temperature_2m_min?.[j])&&Number.isFinite(d.temperature_2m_max?.[j]))addPair(day,'Danas min / max',wxNumber(d.temperature_2m_min[j],1)+' / '+wxNumber(d.temperature_2m_max[j],1)+' °C');
+                daybox.hidden=!day.children.length;
+            }
+            const idx=(h?.time||[]).map((s,i)=>({i,t:wxTime(s)})).filter(x=>x.t>now&&x.t<=now+86400000&&Number.isFinite(h.temperature_2m?.[x.i]));
+            if(!idx.length)return;
+            const v=(field,x)=>h[field]?.[x.i];
+            const values=field=>idx.map(x=>v(field,x)).filter(Number.isFinite);
+            const extreme=(field,fn)=>{const a=values(field);return a.length?fn(...a):null;};
+            const total=field=>{const a=values(field);return a.length===idx.length?a.reduce((s,n)=>s+n,0):null;};
+            const low=extreme('temperature_2m',Math.min), high=extreme('temperature_2m',Math.max), vis=extreme('visibility',Math.min), gust=extreme('wind_gusts_10m',Math.max), precip=total('precipitation'), snow=total('snowfall');
+            if(low!==null&&high!==null)addPair(summary,'Temperatura min / max',wxNumber(low,1)+' / '+wxNumber(high,1)+' °C');
+            if(vis!==null)addPair(summary,'Najmanja vidljivost',visibleDistance(vis));
+            if(gust!==null)addPair(summary,'Najjači udari vjetra',wxNumber(gust)+' km/h');
+            if(precip!==null)addPair(summary,'Ukupne oborine',wxNumber(precip,1)+' mm');
+            if(snow!==null)addPair(summary,'Ukupni snijeg',wxNumber(snow,1)+' cm');
+            const flags=[
+                ['Magla / vidljivost ispod 1 km',x=>[45,48].includes(v('weather_code',x))||(Number.isFinite(v('visibility',x))&&v('visibility',x)<1000)],
+                ['Mogući snijeg',x=>v('snowfall',x)>0||[71,73,75,77,85,86].includes(v('weather_code',x))],
+                ['Moguća poledica / ledene oborine',x=>[56,57,66,67].includes(v('weather_code',x))||((Number.isFinite(v('surface_temperature',x))&&v('surface_temperature',x)<=0)&&(v('precipitation',x)>0||v('relative_humidity_2m',x)>=95))],
+                ['Udari vjetra ≥ 50 km/h',x=>v('wind_gusts_10m',x)>=50],
+                ['Grmljavina',x=>[95,96,99].includes(v('weather_code',x))],
+                ['Temperatura zraka ≤ 0 °C',x=>v('temperature_2m',x)<=0],
+                ['Jaka kiša / pljuskovi',x=>[65,82].includes(v('weather_code',x))||v('precipitation',x)>=5]
+            ];
+            for(const [name,test] of flags){
+                const first=idx.find(test);if(!first)continue;
+                const item=document.createElement('li');item.textContent=name+' · od '+localStamp(first.t);risks.appendChild(item);
+            }
+            riskbox.hidden=!risks.children.length;
+            el('risk-age').textContent=stale?'Zadnja dostupna prognoza; može biti zastarjela.':'Modelska procjena, nije službeno upozorenje niti mjerenje kolnika.';
+            forecast.hidden=false;
+            set('forecast-title',(stale?'ZADNJA DOSTUPNA · ':'')+'PROGNOZA ZA SLJEDEĆA 24 SATA ('+idx.length+' satnih termina)');
+            for(const x of idx){
+                const tr=document.createElement('tr');
+                const val=(field,format)=>Number.isFinite(v(field,x))?format(v(field,x)):'—';
+                for(const txt of [localStamp(x.t),weatherDesc(v('weather_code',x)),val('temperature_2m',v=>wxNumber(v,1)+' °C'),val('precipitation_probability',v=>wxNumber(v)+' %'),val('precipitation',v=>wxNumber(v,1)+' mm'),val('visibility',visibleDistance),val('wind_gusts_10m',v=>wxNumber(v)+' km/h')]){
+                    const td=document.createElement('td');td.textContent=txt;tr.appendChild(td);
+                }
+                table.appendChild(tr);
+            }
+        }
+        let loadedContext=null;
+        function contextUrls(key){
+            const gp=GP[key], params=new URLSearchParams({graf:'grafbilten',kdpost:String(gp.stationId),imepost:gp.stationName,imevod:'Porječje Save'});
+            const hydro='https://hidro.dhz.hr/hidroweb/skripte/hidrobazahtml.py?'+params.toString();
+            const bb=[gp.lon-.025,gp.lat-.018,gp.lon+.025,gp.lat+.018].join(',');
+            const map='https://www.openstreetmap.org/export/embed.html?'+new URLSearchParams({bbox:bb,layer:'mapnik',marker:gp.lat+','+gp.lon});
+            return {hydro,map};
+        }
+        function renderContext(key,force=false){
+            if(loadedContext===key&&!force)return;
+            loadedContext=key;
+            const gp=GP[key],facts=el('gp-facts'),urls=contextUrls(key);
+            facts.replaceChildren();
+            addPair(facts,'Naziv',weatherPlaces[key]);
+            addPair(facts,'Kategorija',gp.kind);
+            addPair(facts,'Radno vrijeme (objavljeno)', '0–24 h');
+            addPair(facts,'Rijeka / područje',gp.river);
+            addPair(facts,'Pristupni koridor','D47');
+            addPair(facts,'Orijentacijske koordinate',gp.lat.toFixed(4)+'°, '+gp.lon.toFixed(4)+'°');
+            el('hours-source').href='https://granice.ba/prijelaz/'+gp.slug;
+            set('hydro-title','VODOSTAJ · '+gp.station);
+            set('hydro-note',key==='dvor'?'Referentna postaja Kostajnica, ne mjerenje u Dvoru. Graf prikazuje stvarna mjerenja prema izvoru, ne prognozu.':'DHMZ, postaja '+gp.stationCode+' · graf mjerenog vodostaja (cm).');
+            el('hydro-source').href=urls.hydro;
+            el('map-source').href='https://www.openstreetmap.org/?mlat='+gp.lat+'&mlon='+gp.lon+'#map=15/'+gp.lat+'/'+gp.lon;
+            // Original source rendered inside a browser frame, not read programmatically.
+            if(!force||!el('map-frame').src.startsWith('https://'))el('map-frame').src=urls.map;
+            el('hydro-frame').src=urls.hydro+(force?'&t='+Date.now():'');
+        }
+        const weatherCodes = {
+            0:'Vedro',1:'Pretežno vedro',2:'Djelomice oblačno',3:'Oblačno',
+            45:'Magla',48:'Magla s injem',51:'Slaba rosulja',53:'Rosulja',55:'Jaka rosulja',
+            56:'Slaba ledena rosulja',57:'Jaka ledena rosulja',61:'Slaba kiša',63:'Kiša',65:'Jaka kiša',
+            66:'Slaba ledena kiša',67:'Jaka ledena kiša',71:'Slab snijeg',73:'Snijeg',75:'Jak snijeg',
+            77:'Zrnasti snijeg',80:'Slabi pljuskovi',81:'Pljuskovi',82:'Jaki pljuskovi',
+            85:'Slabi snježni pljuskovi',86:'Jaki snježni pljuskovi',95:'Grmljavina',
+            96:'Grmljavina sa slabom tučom',99:'Grmljavina s jakom tučom'
+        };
+        const weatherDesc = code => Number.isFinite(code) ? (weatherCodes[code] || 'Nepoznat vremenski kod') : 'Nema opisa vremena';
+        const wxNumber = (v, decimals=0) => Number.isFinite(v) ? v.toLocaleString('hr-HR',{maximumFractionDigits:decimals,minimumFractionDigits:decimals}) : '—';
+        const wxTime = v => typeof v==='string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?$/.test(v) ? Date.parse(v+'Z') : NaN;
+        const wxHour = v => new Date(v).toLocaleTimeString('hr-HR',{timeZone:'Europe/Zagreb',hour:'2-digit',minute:'2-digit'});
+        function renderWeather(key, weather) {
+            set('weather-title','TRENUTNO VRIJEME I KRATKA PROGNOZA · '+(weatherPlaces[key]||''));
+            const row=weather?.places?.[key], c=row?.current, h=row?.hourly;
+            const info=el('weather-info'), hours=el('weather-hours'), note=el('weather-note');
+            hours.replaceChildren();
+            info.hidden=true; el('weather-forecast-label').hidden=true;
+            set('weather-temp',''); set('weather-condition',''); set('weather-details','');
+            note.classList.remove('weather-warning');
+            const observed=wxTime(c?.time), fetched=Date.parse(weather?.fetchedAt||'');
+            const now=Date.now();
+            if (!c || !Number.isFinite(observed) || !Number.isFinite(fetched) || !Number.isFinite(c.temperature_2m)) {
+                note.textContent=weather?.ok===false?'Vremenski podaci trenutačno nisu dostupni. Sljedeći automatski dohvat pokušat će ponovno.':'Čekam prvi dohvat vremenskih podataka.';
+                note.classList.add('weather-warning');
+                renderExtraWeather(key,null,true);
+                return;
+            }
+            const stale=now-observed>45*60*1000 || now-fetched>45*60*1000 || observed-now>20*60*1000;
+            info.hidden=false;
+            set('weather-temp',wxNumber(c.temperature_2m,1)+' °C');
+            set('weather-condition',(stale?'ZADNJE POZNATO · ':'')+weatherDesc(c.weather_code));
+            const details=[];
+            if(Number.isFinite(c.apparent_temperature))details.push('Osjećaj '+wxNumber(c.apparent_temperature,1)+' °C');
+            if(Number.isFinite(c.wind_speed_10m))details.push('Vjetar '+wxNumber(c.wind_speed_10m)+' km/h');
+            if(Number.isFinite(c.wind_gusts_10m))details.push('Udari '+wxNumber(c.wind_gusts_10m)+' km/h');
+            if(Number.isFinite(c.precipitation))details.push('Oborina '+wxNumber(c.precipitation,1)+' mm / 15 min');
+            if(Number.isFinite(c.relative_humidity_2m))details.push('Vlažnost '+wxNumber(c.relative_humidity_2m)+' %');
+            if(Number.isFinite(c.pressure_msl))details.push('Tlak '+wxNumber(c.pressure_msl,1)+' hPa');
+            if(Number.isFinite(c.wind_direction_10m))details.push('Smjer vjetra '+compass(c.wind_direction_10m)+' ('+wxNumber(c.wind_direction_10m)+'°)');
+            if(Number.isFinite(c.cloud_cover))details.push('Naoblaka '+wxNumber(c.cloud_cover)+' %');
+            if(c.is_day===0||c.is_day===1)details.push(c.is_day===1?'Dan':'Noć');
+            set('weather-details',details.join(' · '));
+            const next=[];
+            if(Array.isArray(h?.time)) for(let i=0;i<h.time.length;i++){
+                const t=wxTime(h.time[i]);
+                if(Number.isFinite(t) && t>now && t<=now+4*60*60*1000 && Number.isFinite(h.temperature_2m?.[i]))next.push({i,t});
+            }
+            next.sort((a,b)=>a.t-b.t);
+            for(const {i,t} of next.slice(0,3)) {
+                const card=document.createElement('div'); card.className='weather-hour';
+                const hour=document.createElement('strong'); hour.textContent=wxHour(t)+' · '+wxNumber(h.temperature_2m[i],1)+' °C'; card.appendChild(hour);
+                const desc=document.createElement('span'); desc.textContent=weatherDesc(h.weather_code?.[i]); card.appendChild(desc);
+                const prob=h.precipitation_probability?.[i], vis=h.visibility?.[i], extra=[];
+                if(Number.isFinite(prob))extra.push('Oborina: '+wxNumber(prob)+' %');
+                if(Number.isFinite(vis))extra.push('Vidljivost: '+(vis<1000?wxNumber(vis)+' m':wxNumber(vis/1000,1)+' km'));
+                if(extra.length){const more=document.createElement('span');more.textContent=extra.join(' · ');card.appendChild(more);}
+                hours.appendChild(card);
+            }
+            el('weather-forecast-label').hidden=!next.length;
+            set('weather-forecast-label',next.length?(stale?'Zadnja dostupna prognoza · sljedeći sati':'Prognoza za sljedeće sate'):'');
+            note.classList.toggle('weather-warning',stale || weather.ok===false);
+            note.textContent=(stale?'Podaci stariji od 45 min ili neodgovarajućeg vremena. ':weather.ok===false?'Posljednji pokušaj dohvata nije uspio. ':'')+
+                'Vrijeme modela: '+humanDate(observed)+' · Dohvat: '+humanDate(fetched)+' (lokalno vrijeme). Modelska procjena, ne mjerenje na samom GP-u.';
+            renderExtraWeather(key,row,stale);
+        }
+
+        // Javni objavljeni izvještaji dostupni pregledniku uz CORS, bez ključa.
+        // Tekst se čita iz izvornog dokumenta; nikad se ne izvršava ili umetne tuđi HTML.
+        const TRAFFIC_SOURCES={
+            amsrs:{name:'AMS RS',url:'https://v3.satwork.net/ExtServices/ams/stanjeNaPutevima.php',
+                page:'https://ams-rs.com/stanje-na-putevima-opste-informacije/', format:'html'},
+            amsbih:{name:'AMSuBiH',url:'https://amsbih.ba/wp-json/wp/v2/posts?slug=stanje-na-cestama&_fields=id,link,modified,modified_gmt,content',
+                page:'https://amsbih.ba/stanje-na-cestama/',format:'wp'}
+        };
+        const trafficAliases={
+            kostajnica:['kostajnica','kostajnice','kostajnici','kostajnicu','kostajnick'],
+            jasenovac:['jasenovac','jasenovca','jasenovcu','jasenovack','donja gradina','donje gradine','donjoj gradini','donju gradinu'],
+            dubica:['kozarska dubica','kozarske dubice','kozarskoj dubici','kozarsku dubicu','hrvatska dubica','hrvatske dubice','hrvatskoj dubici','hrvatsku dubicu','dubica','dubice','dubici'],
+            dvor:['novi grad','novog grada','novom gradu','novi gradu','bosanski novi','bosanskog novog','bosanskom novom','dvor','dvora','dvoru']
+        };
+        const cyrlMap={'А':'A','Б':'B','В':'V','Г':'G','Д':'D','Ђ':'Đ','Е':'E','Ж':'Ž','З':'Z','И':'I','Ј':'J','К':'K','Л':'L','Љ':'Lj','М':'M','Н':'N','Њ':'Nj','О':'O','П':'P','Р':'R','С':'S','Т':'T','Ћ':'Ć','У':'U','Ф':'F','Х':'H','Ц':'C','Ч':'Č','Џ':'Dž','Ш':'Š'};
+        function latinTraffic(t){
+            return String(t||'').replace(/[А-Яа-яЂђЈјЉљЊњЋћЏџ]/g,c=>{
+                const x=cyrlMap[c.toUpperCase()];return x?(c===c.toUpperCase()?x:x.toLowerCase()):c;
+            });
+        }
+        function cleanTraffic(t){return latinTraffic(t).replace(/\s+/g,' ').trim();}
+        function normTraffic(t){return cleanTraffic(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'dj');}
+        function trafficLocalTime(text){
+            const m=String(text||'').match(/\b(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4})\.?\s+(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+            if(!m)return null;
+            const [day,month,year,hour,minute,second]=[m[1],m[2],m[3],m[4],m[5],m[6]||0].map(Number);
+            const target=Date.UTC(year,month-1,day,hour,minute,second);
+            if(!Number.isFinite(target)||hour>23||minute>59||second>59)return null;
+            const localParts=t=>{
+                const a=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Zagreb',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(new Date(t));
+                const v=Object.fromEntries(a.map(v=>[v.type,v.value]));
+                return Date.UTC(+v.year,+v.month-1,+v.day,+v.hour,+v.minute,+v.second);
+            };
+            let t=target;
+            for(let i=0;i<3;i++)t+=target-localParts(t);
+            if(localParts(t)!==target)return null;
+            // Tijekom povratka na zimsko vrijeme sat se ponavlja; izvor ne navodi offset.
+            // Ne zaključujemo dodatnu preciznost iz vremena dohvata.
+            if(localParts(t-3600000)===target||localParts(t+3600000)===target)return null;
+            return t;
+        }
+        function docTraffic(markup){
+            if(typeof markup!=='string'||markup.length>1500000)throw Error('Neočekivan sadržaj');
+            // Ukloni elemente koji mogu zahtijevati vanjske resurse, preostali dokument ostaje odvojen.
+            const safe=markup.replace(/<(script|style|iframe|audio|video|object|svg)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,'').replace(/<(img|source|link|embed)\b[^>]*>/gi,'');
+            return new DOMParser().parseFromString(safe,'text/html');
+        }
+        const aliasesMatch=(key,text)=>{
+            const n=normTraffic(text);
+            return trafficAliases[key].some(a=>{
+                a=normTraffic(a);
+                return new RegExp('(?:^|[^a-z])'+a.replace(/[.*+?^$(){}|[\]\\]/g,'\\$&')+(a.endsWith('ck')?'[a-z]*':'')+'(?:$|[^a-z])','i').test(n);
+            });
+        };
+        const waitingWords=n=>/zadrzav|ceka[nj]|kolon|frekven|guzv|prohod|zatvoren|obustav|ogranic|dozvoljen|preusmjer|radov|klizist|odron|saobracaj|promet/.test(n);
+        function sourceLines(root){return Array.from(root.querySelectorAll('p,h2,h3,h4,li')).map(e=>cleanTraffic(e.textContent)).filter(Boolean);}
+        function splitBorderPart(lines,source){
+            let i=lines.findIndex(t=>/^granicni (prelazi|prijelazi)$/.test(normTraffic(t)));
+            if(i>=0)return lines.slice(i+1).filter(t=>!/^_+$/.test(t));
+            // AMSuBiH aktualni članak ima vizualne razdjelnike umjesto naslova.
+            i=lines.findIndex(t=>/^na (svim |ostalim )?granicnim (prelazima|prijelazima)\b/.test(normTraffic(t)));
+            if(i<0)return [];
+            const tail=lines.slice(i),end=tail.findIndex(t=>/^_+$/.test(t));
+            return end>=0?tail.slice(0,end):tail.filter(t=>!/^pozdrav iz ic/i.test(normTraffic(t)));
+        }
+        function generalWait(t){
+            const n=normTraffic(t);
+            // Prihvaća samo jasno opći iskaz. Izuzeci, spominjanje pojedinog GP-a
+            // ili smjera ostaju doslovna obavijest, nikada zajednička brojka.
+            const m=n.match(/^na (?:svim )?granicnim (?:prelazima|prijelazima)\s*[,;:]?\s*(?:(?:zadrzavanja|cekanja)\s*(?:su|traju|iznose)\s*(do\s+\d{1,3}|\d{1,3}\s*(?:do|–|-)\s*\d{1,3}|\d{1,3})\s*(?:minuta|min)\.?|nema\s+(?:duzih|vecih)\s+(?:zadrzavanja|cekanja)\.?)$/);
+            if(!m)return null;
+            if(!m[1])return 'Nema dužih zadržavanja';
+            const v=m[1].trim();
+            return (v.startsWith('do ')?'Do '+v.slice(3):v.replace(/\s*(?:do|–|-)\s*/,'–'))+' min';
+        }
+        function classifyTraffic(lines,at){
+            const border=splitBorderPart(lines);
+            const general=border.map(t=>({text:t,value:generalWait(t)})).find(t=>t.value)||null;
+            const relevant={};
+            for(const key of Object.keys(trafficAliases)){
+                // Zasebno border-specific i pristupne ceste: prikazuje izvorni kontekst, ne interpolira vrijeme.
+                const gp=border.filter(t=>aliasesMatch(key,t)&&waitingWords(normTraffic(t)));
+                const roads=lines.filter(t=>!border.includes(t)&&aliasesMatch(key,t)&&waitingWords(normTraffic(t)));
+                relevant[key]=[...gp.map(text=>({scope:'Granični prijelaz – obavijest izvora',text})),...roads.map(text=>({scope:'Spomen prijelaza ili okolnog mjesta u cestovnom izvještaju',text}))].slice(0,4);
+            }
+            const notices=border.filter(t=>{
+                const n=normTraffic(t);
+                if(general?.text===t||Object.keys(trafficAliases).some(k=>aliasesMatch(k,t)))return false;
+                // Samo opća upozorenja, ne obavijesti o drugim imenovanim prijelazima.
+                return /(?:^zbog registracije putnika|^na (?:svim |ostalim )?granicnim (?:prelazima|prijelazima)\b|^na granici (?:bih|republike srpske)\b)/.test(n)
+                    && !/\b(?:gp\s+|granicni (?:prelaz|prijelaz)\s+[a-z])/.test(n)
+                    && waitingWords(n);
+            }).slice(0,3);
+            return {at,general,relevant,notices};
+        }
+        function parseTraffic(id,payload){
+            let doc,lines,stamp;
+            if(id==='amsrs'){
+                doc=docTraffic(payload);
+                const root=doc.querySelector('#article-container'),heading=doc.querySelector('header h2');
+                if(!root||!heading)throw Error('Promijenjen format AMS RS');
+                stamp=trafficLocalTime(cleanTraffic(heading.textContent));
+                lines=sourceLines(root);
+            }else{
+                if(!Array.isArray(payload)||payload.length!==1||payload[0].link!=='https://amsbih.ba/stanje-na-cestama/')throw Error('Neočekivan AMSuBiH zapis');
+                doc=docTraffic(payload[0].content?.rendered);
+                lines=sourceLines(doc);
+                const header=lines.find(t=>/^stanje na cestama\b/i.test(normTraffic(t)));
+                stamp=trafficLocalTime(header);
+            }
+            if(!stamp||stamp>Date.now()+10*60000||!lines.length)throw Error('Nepoznat datum izvještaja');
+            return classifyTraffic(lines,stamp);
+        }
+        const trafficState={};
+        let trafficAttempt=0,trafficPromise=null,trafficLoading=false;
+        const TRAFFIC_INTERVAL=10*60*1000,TRAFFIC_MANUAL=60*1000,TRAFFIC_STALE=3*60*60000,TRAFFIC_EXPIRY=12*60*60000;
+        const trafficValid=r=>r&&Number.isFinite(r.at)&&Date.now()-r.at<=TRAFFIC_EXPIRY&&r.at-Date.now()<=10*60000;
+        const trafficStale=r=>r.failed||Date.now()-r.at>TRAFFIC_STALE;
+        function trafficTextStatus(){
+            if(trafficLoading)return 'Promet: dohvat izvještaja…';
+            const rows=Object.values(trafficState).filter(trafficValid);
+            if(!rows.length)return 'Promet: trenutačno nema dostupnog svježeg izvještaja.';
+            const times=rows.map(r=>r.fetchedAt).filter(Number.isFinite);
+            return 'Promet: '+rows.length+'/2 izvora · dohvat '+humanDate(Math.max(...times))+(rows.some(trafficStale)?' · dio izvještaja zastario / zadnji dostupan':'');
+        }
+        function trafficSourceNote(id,row){
+            const note=document.createElement('div');note.className='source-note';
+            const a=document.createElement('a');a.href=TRAFFIC_SOURCES[id].page;a.target='_blank';a.rel='noopener noreferrer';a.textContent=TRAFFIC_SOURCES[id].name;
+            note.append('Izvor: ');note.appendChild(a);
+            note.append(' · Izvješće: '+humanDate(row.at)+' · Dohvat: '+humanDate(row.fetchedAt));
+            if(trafficStale(row)){const stale=document.createElement('span');stale.className='wait-stale';stale.textContent=' · ZADNJI POZNATI PODATAK';note.appendChild(stale);}
+            return note;
+        }
+        function renderTraffic(key){
+            const cards=el('traffic-cards'),specific=el('traffic-specific'),notices=el('traffic-notices');
+            cards.replaceChildren();specific.replaceChildren();notices.replaceChildren();
+            for(const id of Object.keys(TRAFFIC_SOURCES)){
+                const row=trafficState[id];if(!trafficValid(row))continue;
+                if(row.general){
+                    const card=document.createElement('div');card.className='wait-block'+(trafficStale(row)?' is-stale':'');
+                    const title=document.createElement('h4');title.textContent=TRAFFIC_SOURCES[id].name+' · OPĆE STANJE NA GRANICAMA';card.appendChild(title);
+                    const value=document.createElement('div');value.className='wait-value';value.textContent=row.general.value;card.appendChild(value);
+                    const scope=document.createElement('div');scope.className='wait-scope';scope.textContent='Skupni navod izvora; nije pojedinačno mjerenje ovog GP-a ni odvojeni ulaz/izlaz.';card.appendChild(scope);
+                    card.appendChild(trafficSourceNote(id,row));cards.appendChild(card);
+                }
+                for(const item of row.relevant[key]||[]){
+                    const box=document.createElement('div');box.className='wait-specific';
+                    const heading=document.createElement('strong');heading.textContent=item.scope;box.appendChild(heading);
+                    const para=document.createElement('p');para.textContent=item.text;box.appendChild(para);
+                    box.appendChild(trafficSourceNote(id,row));specific.appendChild(box);
+                }
+                for(const text of row.notices){
+                    const box=document.createElement('div');box.className='wait-notice';
+                    const p=document.createElement('p');p.textContent=text;box.appendChild(p);
+                    box.appendChild(trafficSourceNote(id,row));notices.appendChild(box);
+                }
+            }
+            el('traffic-general-label').hidden=!cards.children.length;
+            cards.hidden=!cards.children.length;
+            el('traffic-specific-label').hidden=!specific.children.length;
+            specific.hidden=!specific.children.length;
+            el('traffic-data').hidden=!cards.children.length&&!specific.children.length;
+            el('traffic-notice-panel').hidden=!notices.children.length;
+        }
+        async function loadOneTraffic(id,config){
+            const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),17000);
+            try{
+                const r=await fetch(config.url,{mode:'cors',credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',signal:ctrl.signal});
+                if(!r.ok)throw Error('HTTP '+r.status);
+                const row=parseTraffic(id,config.format==='wp'?await r.json():await r.text());
+                trafficState[id]={...row,fetchedAt:Date.now(),failed:false};
+            }catch(e){
+                if(trafficState[id])trafficState[id].failed=true;
+                console.warn(TRAFFIC_SOURCES[id].name+': '+e.message);
+            }finally{clearTimeout(timer);}
+        }
+        function loadTraffic(force=false){
+            if(trafficLoading)return trafficPromise;
+            if(trafficAttempt&&Date.now()-trafficAttempt<(force?TRAFFIC_MANUAL:TRAFFIC_INTERVAL))return Promise.resolve();
+            trafficLoading=true;trafficAttempt=Date.now();refreshStatus();
+            trafficPromise=Promise.all(Object.entries(TRAFFIC_SOURCES).map(([id,c])=>loadOneTraffic(id,c))).finally(()=>{
+                trafficLoading=false;refreshStatus();if(activeCam)renderTraffic(crossings[activeCam.id]);
+            });
+            return trafficPromise;
+        }
+
+        function renderPreview(){
+            if(activeCam){const key=crossings[activeCam.id];renderContext(key);renderWeather(key,weather);renderTraffic(key);}
+        }
+        function refreshStatus(){
+            const status=el('refresh-status'),button=el('refresh-data');
+            button.disabled=loadingWeather;
+            button.textContent=loadingWeather?'Osvježavanje…':'⟳ OSVJEŽI PODATKE';
+            const observed=weather?.places?.kostajnica?.current?.time;
+            const t=wxTime(observed);
+            const stale=!Number.isFinite(t)||Date.now()-t>45*60*1000||t-Date.now()>20*60*1000;
+            status.classList.toggle('is-warning',!weather?.ok||stale);
+            status.textContent=(loadingWeather?'Dohvaćam vremensku prognozu…':weather?.ok&&!stale?'Vremenski dohvat: '+humanDate(weather.fetchedAt):weather?.fetchedAt?'Vremenski dohvat nije aktualan ili posljednji pokušaj nije uspio. Zadnji dohvat: '+humanDate(weather.fetchedAt):'Vremenski dohvat nije dostupan.');
+            status.textContent+=' · '+trafficTextStatus();
+        }
+        function validateWeather(rows){
+            const keys=Object.keys(weatherPlaces);
+            if(!Array.isArray(rows)||rows.length!==keys.length)throw new Error('Neočekivan broj lokacija');
+            const places={};
+            keys.forEach((key,i)=>{
+                const row=rows[i], point=wxPoints[i], c=row?.current,h=row?.hourly;
+                if(!Number.isFinite(row?.latitude)||!Number.isFinite(row?.longitude)||Math.abs(row.latitude-point[0])>0.2||Math.abs(row.longitude-point[1])>0.2||row.utc_offset_seconds!==0||!Number.isFinite(wxTime(c?.time))||!Number.isFinite(c?.temperature_2m)||!Array.isArray(h?.time))throw new Error('Nepotpuni vremenski podaci');
+                places[key]={current:c,hourly:h,daily:row.daily};
+            });
+            return {ok:true,fetchedAt:new Date().toISOString(),places};
+        }
+        function loadWeather(force=false){
+            if(loadingWeather)return weatherPromise;
+            const limit=force?60000:900000;
+            if(Date.now()-lastWeatherAttempt<limit){refreshStatus();return Promise.resolve();}
+            loadingWeather=true;lastWeatherAttempt=Date.now();
+            refreshStatus();
+            weatherPromise=(async()=>{
+                const c=new AbortController(),timer=setTimeout(()=>c.abort(),15000);
+                try{
+                    const r=await fetch(WX_URL,{mode:'cors',credentials:'omit',cache:'no-store',signal:c.signal});
+                    if(!r.ok)throw new Error('HTTP '+r.status);
+                    weather=validateWeather(await r.json());
+                }catch(e){
+                    console.warn('Open-Meteo: '+e.message);
+                    weather=weather?{...weather,ok:false}:{ok:false};
+                }finally{
+                    clearTimeout(timer);loadingWeather=false;refreshStatus();renderPreview();
+                }
+            })();
+            return weatherPromise;
+        }
+        function refreshCameras() {
+            const stamp=Date.now();
+            for(const id of Object.keys(crossings)) {
+                const img=el(id); if(!img) continue;
+                img.src=img.src.split('?')[0]+'?t='+stamp;
+            }
+            if(activeCam) el('overlay-img').src=activeCam.src;
+        }
+        function refreshAll(){
+            refreshCameras();
+            loadWeather(true); loadTraffic(true);
+            if(activeCam)renderContext(crossings[activeCam.id],true);
+            renderPreview();
+        }
+        function showPreview(img) {
+            activeCam=img; pinned=true;
+            const overlay=el('gallery-overlay');
+            el('overlay-img').src=img.src;
+            set('preview-title',img.parentElement.querySelector('.cam-title').textContent);
+            set('preview-help','Kliknite izvan prozora ili pritisnite Esc za zatvaranje.');
+            overlay.classList.add('pinned');
+            overlay.style.display='flex';
+            renderPreview(); loadWeather(); loadTraffic();
+        }
+        function zoomIn(img) { showPreview(img); }
+        function zoomOut() {
+            pinned=false; activeCam=null; loadedContext=null;
+            el('map-frame').src='about:blank';el('hydro-frame').src='about:blank';
+            el('gallery-overlay').classList.remove('pinned');
+            el('gallery-overlay').style.display='none';
+        }
+        document.addEventListener('DOMContentLoaded',()=>{
+            for (const id of Object.keys(crossings)) {
+                const img=el(id);
+                img.tabIndex=0;
+                img.setAttribute('role','button');
+                img.setAttribute('aria-label',img.parentElement.querySelector('.cam-title').textContent+' – povećaj i prikaži vremensku prognozu i osnovne podatke');
+                img.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();zoomIn(img);}});
+            }
+            el('gallery-overlay').addEventListener('click',e=>{if(e.target===el('gallery-overlay'))zoomOut();});
+            el('preview-close').addEventListener('click',zoomOut);
+            document.addEventListener('keydown',e=>{if(e.key==='Escape')zoomOut();});
+            el('refresh-data').addEventListener('click',refreshAll);
+            el('preview-refresh').addEventListener('click',refreshAll);
+
+
+            loadWeather(true); loadTraffic(true);
+        });
+        setInterval(()=>{ refreshCameras(); loadWeather(); loadTraffic(); if(activeCam)renderTraffic(crossings[activeCam.id]); },30000);
+    </script>
+</head>
+<body>
+
+    <div class="cam-container">
+        <img id="cam1" src="https://gp.satwork.net/AMSRS_11_GP_KO01/slika.jpg" onclick="zoomIn(this)">
+        <div class="cam-title">GP Hrvatska Kostajnica - Kostajnica 1 (BiH strana)</div>
+    </div>
+    
+    <div class="cam-container">
+        <img id="cam2" src="https://gp.satwork.net/AMSRS_11_GP_KO02/slika.jpg" onclick="zoomIn(this)">
+        <div class="cam-title">GP Hrvatska Kostajnica - Kostajnica 2 (RH strana)</div>
+    </div>
+    
+    <div class="cam-container">
+        <img id="cam3" src="https://gp.satwork.net/AMSRS_08_GP_GD01/slika.jpg" onclick="zoomIn(this)">
+        <div class="cam-title">GP Jasenovac - Gradina 1 (BiH strana)</div>
+    </div>
+    
+    <div class="cam-container">
+        <img id="cam4" src="https://gp.satwork.net/AMSRS_08_GP_GD02/slika.jpg" onclick="zoomIn(this)">
+        <div class="cam-title">GP Jasenovac - Gradina 2 (RH strana)</div>
+    </div>
+    
+    <div class="cam-container">
+        <img id="cam5" src="https://gp.satwork.net/AMSRS_09_GP_KD01/slika.jpg" onclick="zoomIn(this)">
+        <div class="cam-title">GP Hrvatska Dubica - Kozarska Dubica 1 (BiH strana - u smjeru BiH)</div>
+    </div>
+    
+    <div class="cam-container">
+        <img id="cam6" src="https://gp.satwork.net/AMSRS_09_GP_KD02/slika.jpg" onclick="zoomIn(this)">
+        <div class="cam-title">GP Hrvatska Dubica - Kozarska Dubica 2 (BiH strana - u smjeru RH)</div>
+    </div>
+    
+    <div class="cam-container">
+        <img id="cam7" src="https://gp.satwork.net/AMSRS_10_GP_NG01/slika.jpg" onclick="zoomIn(this)">
+        <div class="cam-title">GP Dvor - Novi Grad 1 (BiH strana - u smjeru BiH))</div>
+    </div>
+    
+    <div class="cam-container">
+        <img id="cam8" src="https://gp.satwork.net/AMSRS_10_GP_NG02/slika.jpg" onclick="zoomIn(this)">
+        <div class="cam-title">GP Dvor - Novi Grad 2 (BiH strana - u smjeru RH)</div>
+    </div>
+
+    <div id="gallery-overlay" class="fullscreen-overlay">
+        <section class="preview-card" aria-label="Povećana kamera i vremenska prognoza">
+            <button type="button" id="preview-close">Zatvori ×</button>
+            <button type="button" id="preview-refresh" title="Osvježi dostupne podatke">⟳ Osvježi</button>
+            <h2 id="preview-title"></h2>
+            <div class="preview-layout">
+                <div class="preview-main">
+                    <img id="overlay-img" alt="Povećana kamera">
+
+                    <section id="traffic-data" class="info-panel wait-panel" hidden aria-label="Dohvaćeni prometni podaci">
+                        <h3>VRIJEME ČEKANJA I STANJE PROMETA</h3>
+                        <div id="traffic-general-label" class="wait-scope" hidden>Objavljene opće procjene za granične prijelaze BiH; nisu posebno izmjerene za odabrani GP.</div>
+                        <div id="traffic-cards" class="wait-grid" hidden></div>
+                        <h3 id="traffic-specific-label" style="margin-top:12px" hidden>OBAVIJESTI POVEZANE S ODABRANIM PRIJELAZOM</h3>
+                        <div id="traffic-specific" hidden></div>
+                        <div class="source-note">Prikazuju se samo dohvaćeni navodi. Izostanak zasebnog podatka za ulaz ili izlaz ne znači da nema čekanja. Izvorni izvještaj provjerite prije oslanjanja na podatak.</div>
+                    </section>
+                    <div class="wait-links">
+                        <a href="https://ams-rs.com/stanje-na-putevima-granicni-prelazi/" target="_blank" rel="noopener noreferrer">AMS RS – izvorni popis po prijelazima</a>
+                        <a href="https://amsbih.ba/stanje-na-cestama/" target="_blank" rel="noopener noreferrer">AMSuBiH izvorno izvješće</a>
+                    </div>
+
+                    <section class="info-panel" aria-label="Osnovni podaci o graničnom prijelazu">
+                        <h3>OSNOVNI PODACI O PRIJELAZU</h3>
+                        <div id="gp-facts" class="fact-grid"></div>
+                        <div class="source-note">Kategorija: <a href="https://narodne-novine.nn.hr/clanci/sluzbeni/2026_10_118_1405.html" target="_blank" rel="noopener">NN 118/2026, čl. 1. i 2.</a> · Koridor: <a href="https://sisacko-moslavacka-policija.gov.hr/policijske-postaje/30873?big=0" target="_blank" rel="noopener">PU SMŽ</a> · Radno vrijeme: <a id="hours-source" href="#" target="_blank" rel="noopener">granice.ba</a> (neslužbeni izvor, 14.12.2026.). Koordinate su orijentacijske. Kategorija i radno vrijeme nisu potvrda trenutne prohodnosti; za ograničenja provjeriti HAK/BIHAMK.</div>
+                    </section>
+                    <section id="forecast-section" class="info-panel" hidden>
+                        <h3 id="forecast-title">PROGNOZA ZA SLJEDEĆA 24 SATA</h3>
+                        <div id="weather-summary" class="fact-grid"></div>
+                        <details class="hour-details"><summary>Prikaži satnu prognozu (24 sata)</summary>
+                            <div class="table-scroll"><table class="wx-table"><thead><tr><th>Termin</th><th>Vrijeme</th><th>Temp.</th><th>Oborina</th><th>mm</th><th>Vidljivost</th><th>Udari</th></tr></thead><tbody id="forecast-table-body"></tbody></table></div>
+                        </details>
+                    </section>
+                    <section class="info-panel">
+                        <h3 id="hydro-title">VODOSTAJ</h3>
+                        <p id="hydro-note" class="source-note"></p>
+                        <iframe id="hydro-frame" class="source-frame hydro-frame" title="Izvorni graf DHMZ-a – vodostaj" src="about:blank" loading="lazy" referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin"></iframe>
+                        <div class="source-note">Izvor: <a id="hydro-source" href="#" target="_blank" rel="noopener">DHMZ – otvori izvorni graf vodostaja</a> · <a href="https://hidro.dhz.hr/hidroweb/skripte/hidrobazahtml.py?funkc=podaciautomatskih" target="_blank" rel="noopener">Aktualna mjerenja postaja (tablica)</a>. Graf učitava DHMZ; vremensku oznaku mjerenja provjeri na grafu.</div>
+                    </section>
+                    <section class="info-panel">
+                        <h3>LOKACIJA GRANIČNOG PRIJELAZA</h3>
+                        <iframe id="map-frame" class="source-frame map-frame" title="Karta OpenStreetMap" src="about:blank" loading="lazy" referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin"></iframe>
+                        <div class="source-note"><a id="map-source" href="#" target="_blank" rel="noopener">Otvori kartu na OpenStreetMapu</a> · © OpenStreetMap contributors · orijentacijska lokacija</div>
+                    </section>
+
+                </div>
+                <aside class="preview-sidebar" aria-label="Vremenska prognoza">
+                    <section class="weather-panel" aria-label="Trenutno vrijeme i kratka prognoza">
+                        <h3 id="weather-title">TRENUTNO VRIJEME I KRATKA PROGNOZA</h3>
+                        <div id="weather-info" hidden>
+                            <div class="weather-main"><span id="weather-temp" class="weather-temp"></span><span id="weather-condition" class="weather-condition"></span></div>
+                            <div id="weather-details" class="weather-details"></div>
+                        </div>
+                        <strong id="weather-forecast-label" hidden></strong>
+                        <div id="weather-hours" class="weather-hours"></div>
+                        <div id="weather-note" class="weather-note" aria-live="polite"></div>
+                        <div class="weather-note">Izvor: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a></div>
+                    </section>
+
+                    <section id="daylight-section" class="info-panel" hidden>
+                        <h3>DNEVNA SVJETLOST</h3>
+                        <div id="daylight-grid" class="fact-grid"></div>
+                        <div class="source-note">Sunce i duljina dana: Open-Meteo; svitanje/sumrak su približan izračun civilnog sumraka.</div>
+                    </section>
+                    <section id="risk-section" class="info-panel risk-panel" hidden>
+                        <h3>MOGUĆE VREMENSKE OPASNOSTI · 24 h</h3>
+                        <ul id="risk-list"></ul>
+                        <div id="risk-age" class="source-note"></div>
+                    </section>
+
+                    <section id="traffic-notice-panel" class="info-panel" hidden>
+                        <h3>OPĆE PROMETNE OBAVIJESTI</h3>
+                        <div id="traffic-notices"></div>
+                    </section>
+                    <div class="source-note"><a href="https://meteo.hr/naslovnica-upozorenja-zupanije.php?tab=upozorenja" target="_blank" rel="noopener">Službena meteorološka upozorenja DHMZ-a</a></div>
+                </aside>
+            </div>
+            <div class="preview-footer"><span id="preview-help"></span></div>
+        </section>
+    </div>
+
+    <div class="button-container">
+        <a href="https://m.hak.hr/stanje.asp?id=2" target="_blank" class="nav-button hak-btn">
+             HAK IZVJEŠTAJ 
+        </a>
+        <a href="https://bihamk.ba/spi/stanje-na-cesti-u-bih/granicni-prijelazi" target="_blank" class="nav-button bihamk-btn">
+            BIHAMK IZVJEŠTAJ
+        </a>
+        <button type="button" class="nav-button refresh-btn" id="refresh-data" title="Osvježi kamere, vremenske i prometne izvještaje te otvoreni graf vodostaja">⟳ OSVJEŽI PODATKE</button>
+        <div id="refresh-status" class="refresh-status" role="status" aria-live="polite">Dohvaćam vremensku prognozu…</div>
+    </div>
+
+</body>
+</html>
